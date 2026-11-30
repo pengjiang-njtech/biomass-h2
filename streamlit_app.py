@@ -15,6 +15,10 @@ from biomass_h2_optimizer import BIOMASS_FEATURES, OPERATING_FEATURES, BiomassH2
 
 
 ROOT = Path(__file__).resolve().parent
+EXAMPLE = {"C": 48.5, "H": 5.8, "O": 42.9, "N": 0.4, "S": 0.1,
+           "ASH": 2.3, "VM": 72.0, "FC": 25.7, "LHV": 18.5}
+
+
 @st.cache_resource(show_spinner="Loading compact XGBoost predictors once…")
 def get_engine() -> BiomassH2Optimiser:
     """Keep the predictors and the biomass-result cache alive between reruns."""
@@ -68,9 +72,6 @@ st.markdown(
     h1 {color: #083a6a !important; font-size: clamp(2.2rem, 4vw, 3.8rem) !important;
         font-weight: 750 !important; letter-spacing: -0.035em; margin-bottom: 0.15rem !important;}
     [data-testid="stCaptionContainer"] p {font-size: 1.25rem; color: #4d596a;}
-    [data-testid="stVerticalBlockBorderWrapper"] {border: 1px solid #b8c2cf !important;
-        border-radius: 15px !important; background: #ffffff; box-shadow: none !important;}
-    [data-testid="stVerticalBlockBorderWrapper"] > div {padding: 1.45rem 1.55rem 1.35rem;}
     h3 {color: #083a6a !important; font-size: 1.7rem !important; font-weight: 750 !important;
         margin-bottom: 1.45rem !important;}
     [data-testid="stTextInput"] label, [data-testid="stNumberInput"] label {
@@ -105,7 +106,7 @@ with left:
         for index, name in enumerate(BIOMASS_FEATURES):
             unit = "MJ kg⁻¹" if name == "LHV" else "wt%"
             biomass_text[name] = columns[index % 3].text_input(
-                f"{name} ({unit})", key=f"input_{name}", placeholder="Enter value"
+                f"{name} ({unit})", key=f"input_{name}", value=f"{EXAMPLE[name]:g}", placeholder="Enter value"
             )
         try:
             biomass = {name: float(value) for name, value in biomass_text.items()}
