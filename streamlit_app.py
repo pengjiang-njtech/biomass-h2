@@ -1,0 +1,143 @@
+"""Streamlit deployment entry point for biomass-to-hydrogen optimisation.
+
+Run locally with: streamlit run streamlit_app.py
+The compact RF model directory and operation_tuples.csv must remain beside
+this file as described in STREAMLIT_DEPLOYMENT.md.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+from biomass_h2_optimizer import BIOMASS_FEATURES, OPERATING_FEATURES, BiomassH2Optimiser
+
+
+ROOT = Path(__file__).resolve().parent
+@st.cache_resource(show_spinner="Loading compact XGBoost predictors once…")
+def get_engine() -> BiomassH2Optimiser:
+    """Keep the predictors and the biomass-result cache alive between reruns."""
+    return BiomassH2Optimiser(ROOT)
+
+
+def csv_bytes(frame: pd.DataFrame) -> bytes:
+    return frame.to_csv(index=False).encode("utf-8-sig")
+
+
+def show_result(result) -> None:
+    if result.status != "feasible":
+        st.error(result.message)
+        if not result.diagnostics.empty:
+            d = result.diagnostics.iloc[0]
+            st.warning(f"Attainable limits: max. H2 purity = {d['maximum_achievable_H2_purity_mol_percent']:.3f} mol%; "
+                       f"max. H2 production = {d['maximum_achievable_H2_production_kg_h']:.3f} kg/h.")
+        return
+
+    st.success(result.message)
+    optimal = result.optimal.iloc[0]
+    a, b, c = st.columns(3)
+    a.metric("LCOH", f"{optimal['LCOH_USD_per_kg_H2']:.3f} USD/kg H2")
+    b.metric("H2 production", f"{optimal['H2']:.3f} kg/h")
+    c.metric("H2 purity", f"{optimal['H2_purity_mol_percent']:.3f} mol%")
+
+    st.subheader("XGBoost-predicted gas products")
+    gases = result.optimal[["Captured C", "CO", "CO2", "CH4", "H2"]].rename(columns={
+        "Captured C": "Captured C (kg/h)", "CO": "CO (kg/h)", "CO2": "CO2 (kg/h)",
+        "CH4": "CH4 (kg/h)", "H2": "H2 (kg/h)"})
+    st.dataframe(gases.round(3), use_container_width=True, hide_index=True)
+
+    st.subheader("Selected augmented-dataset operation condition")
+    operating = result.optimal[["G_agent_V", "G_temp", "water_V", "CaO_V", "Sorp_temp"]].rename(columns={
+        "G_agent_V": "G_agent_V (kg/h)", "G_temp": "G_temp (°C)", "water_V": "water_V (kg/h)",
+        "CaO_V": "CaO_V (kg/h)", "Sorp_temp": "Sorp_temp (°C)"})
+    st.dataframe(operating.round(3), use_container_width=True, hide_index=True)
+
+    st.subheader("Download results")
+    d1, d2, d3 = st.columns(3)
+    d1.download_button("Optimal solution CSV", csv_bytes(result.optimal), "optimal_solution.csv", "text/csv")
+    d2.download_button("Near-optimal solutions CSV", csv_bytes(result.near_optimal), "near_optimal_solutions.csv", "text/csv")
+    d3.download_button("Feasibility diagnostic CSV", csv_bytes(result.diagnostics), "feasibility_diagnostic.csv", "text/csv")
+
+
+st.set_page_config(page_title="Biomass-to-Hydrogen Optimisation", layout="wide")
+st.markdown(
+    """
+    <style>
+    .block-container {max-width: 1680px; padding-top: 1.6rem; padding-bottom: 3rem;}
+    h1 {color: #083a6a !important; font-size: clamp(2.2rem, 4vw, 3.8rem) !important;
+        font-weight: 750 !important; letter-spacing: -0.035em; margin-bottom: 0.15rem !important;}
+    [data-testid="stCaptionContainer"] p {font-size: 1.25rem; color: #4d596a;}
+    [data-testid="stVerticalBlockBorderWrapper"] {border: 1px solid #b8c2cf !important;
+        border-radius: 15px !important; background: #ffffff; box-shadow: none !important;}
+    [data-testid="stVerticalBlockBorderWrapper"] > div {padding: 1.45rem 1.55rem 1.35rem;}
+    h3 {color: #083a6a !important; font-size: 1.7rem !important; font-weight: 750 !important;
+        margin-bottom: 1.45rem !important;}
+    [data-testid="stTextInput"] label, [data-testid="stNumberInput"] label {
+        color: #1c2d43 !important; font-size: 1.05rem !important; font-weight: 700 !important;}
+    [data-testid="stTextInput"] input, [data-testid="stNumberInput"] input {
+        border: 1px solid #aeb9c8 !important; border-radius: 9px !important; font-size: 1.1rem !important;
+        min-height: 3.25rem; background: #fff !important;}
+    [data-testid="stTextInput"] input::placeholder {color: #6b7280; opacity: 1;}
+    .detail-note {color: #4d596a; font-size: 1.04rem; line-height: 1.48; margin: 1.25rem 0 0;}
+    .closure-note {color: #4d596a; font-size: 1rem; margin: 1.25rem 0 0;}
+    [data-testid="stButton"] button {background: #0969b5; border-radius: 8px; border: 0; font-weight: 700;
+        font-size: 1.05rem; padding: 0.55rem 1.4rem;}
+    [data-testid="stButton"] button:hover {background: #07558f;}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+st.title("Biomass-to-Hydrogen Process Optimisation")
+st.caption("Database-bounded, feasibility-first search for the minimum predicted LCOH.")
+
+left, right = st.columns((1.3, 1.0), gap="large")
+with left:
+    with st.container(border=True):
+        st.subheader("1. Biomass input")
+        st.markdown(
+            '<p class="detail-note">Enter the ultimate and proximate analyses of the biomass to be evaluated. '
+            'The supplied composition remains fixed while the software predicts the product gas and searches the operation domain.</p>',
+            unsafe_allow_html=True,
+        )
+        columns = st.columns(3)
+        biomass_text = {}
+        for index, name in enumerate(BIOMASS_FEATURES):
+            unit = "MJ kg⁻¹" if name == "LHV" else "wt%"
+            biomass_text[name] = columns[index % 3].text_input(
+                f"{name} ({unit})", key=f"input_{name}", placeholder="Enter value"
+            )
+        try:
+            biomass = {name: float(value) for name, value in biomass_text.items()}
+            elemental = sum(biomass[x] for x in ["C", "H", "O", "N", "S", "ASH"])
+            proximate = biomass["ASH"] + biomass["VM"] + biomass["FC"]
+            closure = f"Closure: C+H+O+N+S+ASH = {elemental:.2f} wt%; ASH+VM+FC = {proximate:.2f} wt%."
+        except ValueError:
+            biomass = None
+            closure = "Closure: C+H+O+N+S+ASH = 0.00 wt%; ASH+VM+FC = 0.00 wt%."
+        st.markdown(f'<p class="closure-note">{closure}</p>', unsafe_allow_html=True)
+
+with right:
+    with st.container(border=True):
+        st.subheader("2. Product requirements")
+        purity = st.number_input("Minimum H₂ purity (mol%)", min_value=0.1, max_value=100.0, value=99.0, step=0.1)
+        production = st.number_input("Minimum H₂ production (kg h⁻¹)", min_value=0.0, value=50.0, step=1.0)
+        tolerance = st.number_input("Cost tolerance for operating range (%)", min_value=0.0, value=1.0, step=0.5)
+        st.markdown(
+            '<p class="detail-note">CO, CO₂, CH₄ and H₂ are independently predicted. A physical lower bound is applied so every '
+            'reported gas flow rate is non-negative; H₂ purity is then calculated from their molar flow rates.</p>'
+            '<p class="detail-note">If no feasible solution is found, the result page reports the highest attainable purity at your '
+            'requested production and the highest attainable production at your requested purity.</p>',
+            unsafe_allow_html=True,
+        )
+
+if st.button("Run optimisation", type="primary"):
+    if biomass is None:
+        st.error("Enter a numeric value for C, H, O, N, S, ASH, VM, FC and LHV before running the optimisation.")
+    else:
+        engine = get_engine()
+        with st.spinner("Selecting the best feasible augmented-dataset operating condition…"):
+            st.session_state.result = engine.optimise(biomass, purity, production, tolerance, enforce_mass_balance=True)
+
+if "result" in st.session_state:
+    show_result(st.session_state.result)
