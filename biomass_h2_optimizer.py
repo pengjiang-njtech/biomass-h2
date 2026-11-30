@@ -174,7 +174,7 @@ class BiomassH2Optimiser:
                                       pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame())
 
         # The web interface always searches the complete, fixed operation
-        # catalogue.  Cache its six RF predictions by biomass composition so
+        # catalogue. Cache its six XGBoost predictions by biomass composition so
         # changing only product constraints is effectively instantaneous.
         if operating_bounds is None:
             candidates = self._light_candidates(biomass)
@@ -237,7 +237,7 @@ class BiomassH2Optimiser:
             nearest = candidates.sort_values(["normalised_constraint_violation", "LCOH_USD_per_kg_H2"]).head(1)
             return OptimisationResult(
                 "infeasible",
-                "No feasible solution was found under the selected purity and production constraints.",
+                "No feasible solution was predicted under the selected purity and production constraints.",
                 nearest, pd.DataFrame(), pd.DataFrame(), history, diagnostic, candidates,
             )
 
@@ -253,8 +253,9 @@ class BiomassH2Optimiser:
                          "optimal": optimal.iloc[0][feature], "p75": series.quantile(.75), "near_optimal_max": series.max()})
         return OptimisationResult(
             "feasible",
-            (f"Feasible optimal solution found. {len(near)} solutions satisfy the product constraints "
-             f"and are within {cost_tolerance_percent:g}% of the minimum LCOH."),
+            (f"A feasible operating condition with the minimum predicted LCOH was identified. "
+             f"{len(near)} predicted solutions satisfy the product constraints and are within "
+             f"{cost_tolerance_percent:g}% of the minimum predicted LCOH."),
             optimal, near, pd.DataFrame(rows), history, diagnostic, candidates,
         )
 

@@ -44,12 +44,16 @@ def show_result(result) -> None:
         st.error(result.message)
         if not result.diagnostics.empty:
             d = result.diagnostics.iloc[0]
-            st.warning(f"Attainable limits: max. H2 purity = {d['maximum_achievable_H2_purity_mol_percent']:.3f} mol%; "
-                       f"max. H2 production = {d['maximum_achievable_H2_production_kg_h']:.3f} kg/h.")
+            st.warning(
+                f"Separate predicted extrema across the 4,471 tested operation tuples: maximum H₂ purity = "
+                f"{d['maximum_achievable_H2_purity_mol_percent']:.3f} mol%; maximum H₂ production = "
+                f"{d['maximum_achievable_H2_production_kg_h']:.3f} kg/h. These values may occur at different "
+                f"operating conditions and do not constitute a jointly feasible solution."
+            )
             candidates = result.all_candidates
             purity_limit = candidates.loc[candidates["H2_purity_mol_percent"].idxmax()]
             production_limit = candidates.loc[candidates["H2"].idxmax()]
-            st.subheader("Operation conditions at the attainable limits")
+            st.subheader("Operation conditions yielding the separate predicted extrema")
             left, right = st.columns(2)
             with left:
                 st.markdown(
@@ -70,9 +74,9 @@ def show_result(result) -> None:
     st.success(result.message)
     optimal = result.optimal.iloc[0]
     a, b, c = st.columns(3)
-    a.metric("LCOH", f"{optimal['LCOH_USD_per_kg_H2']:.3f} USD/kg H2")
-    b.metric("H2 production", f"{optimal['H2']:.3f} kg/h")
-    c.metric("H2 purity", f"{optimal['H2_purity_mol_percent']:.3f} mol%")
+    a.metric("Predicted LCOH", f"{optimal['LCOH_USD_per_kg_H2']:.3f} USD/kg H₂")
+    b.metric("Predicted H₂ production", f"{optimal['H2']:.3f} kg/h")
+    c.metric("Predicted H₂ purity", f"{optimal['H2_purity_mol_percent']:.3f} mol%")
 
     st.subheader("XGBoost-predicted gas products")
     gases = result.optimal[["Captured C", "CO", "CO2", "CH4", "H2"]].rename(columns={
@@ -80,7 +84,7 @@ def show_result(result) -> None:
         "CH4": "CH4 (kg/h)", "H2": "H2 (kg/h)"})
     st.dataframe(gases.round(3), use_container_width=True, hide_index=True)
 
-    st.subheader("Selected augmented-dataset operation condition")
+    st.subheader("Selected database-supported operating condition")
     st.dataframe(operating_condition_table(optimal).round(3), use_container_width=True, hide_index=True)
 
     st.subheader("Download results")
@@ -116,7 +120,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.title("Biomass-to-Hydrogen Process Optimisation")
-st.caption("Database-bounded, feasibility-first search for the minimum predicted LCOH.")
+st.caption("XGBoost-based, database-bounded screening of 4,471 operating-condition tuples for the minimum predicted LCOH.")
 
 left, right = st.columns((1.3, 1.0), gap="large")
 with left:
@@ -124,7 +128,8 @@ with left:
         st.subheader("1. Biomass input")
         st.markdown(
             '<p class="detail-note">Enter the ultimate and proximate analyses of the biomass to be evaluated. '
-            'The supplied composition remains fixed while the software predicts the product gas and searches the operation domain.</p>',
+            'The platform holds this composition fixed and uses XGBoost surrogate models to predict gas products and LCOH '
+            'for each database-supported operating-condition tuple.</p>',
             unsafe_allow_html=True,
         )
         columns = st.columns(3)
@@ -151,10 +156,10 @@ with right:
         production = st.number_input("Minimum H₂ production (kg h⁻¹)", min_value=0.0, value=50.0, step=1.0)
         tolerance = st.number_input("Cost tolerance for operating range (%)", min_value=0.0, value=1.0, step=0.5)
         st.markdown(
-            '<p class="detail-note">CO, CO₂, CH₄ and H₂ are independently predicted. A physical lower bound is applied so every '
-            'reported gas flow rate is non-negative; H₂ purity is then calculated from their molar flow rates.</p>'
-            '<p class="detail-note">If no feasible solution is found, the result page reports the highest attainable purity at your '
-            'requested production and the highest attainable production at your requested purity.</p>',
+            '<p class="detail-note">CO, CO₂, CH₄, H₂ and captured carbon are predicted by surrogate models. Negative predicted gas '
+            'flow rates are set to zero before H₂ purity is calculated from the predicted molar flow rates. All reported values are model predictions.</p>'
+            '<p class="detail-note">If no feasible solution is predicted, the result page reports the separate maximum predicted purity '
+            'and production values across the tested operation tuples, together with the conditions yielding each. These two extrema may occur at different conditions.</p>',
             unsafe_allow_html=True,
         )
 
@@ -163,7 +168,7 @@ if st.button("Run optimisation", type="primary"):
         st.error("Enter a numeric value for C, H, O, N, S, ASH, VM, FC and LHV before running the optimisation.")
     else:
         engine = get_engine()
-        with st.spinner("Selecting the best feasible augmented-dataset operating condition…"):
+        with st.spinner("Predicting outcomes for 4,471 database-supported operating conditions…"):
             st.session_state.result = engine.optimise(biomass, purity, production, tolerance, enforce_mass_balance=True)
 
 if "result" in st.session_state:
