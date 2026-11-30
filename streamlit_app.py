@@ -76,13 +76,7 @@ def show_result(result) -> None:
     a, b, c = st.columns(3)
     a.metric("Predicted LCOH", f"{optimal['LCOH_USD_per_kg_H2']:.3f} USD/kg H₂")
     b.metric("Predicted H₂ production", f"{optimal['H2']:.3f} kg/h")
-    c.metric("Predicted H₂ purity", f"{optimal['H2_purity_mol_percent']:.3f} mol%")
-
-    st.subheader("XGBoost-predicted gas products")
-    gases = result.optimal[["Captured C", "CO", "CO2", "CH4", "H2"]].rename(columns={
-        "Captured C": "Captured C (kg/h)", "CO": "CO (kg/h)", "CO2": "CO2 (kg/h)",
-        "CH4": "CH4 (kg/h)", "H2": "H2 (kg/h)"})
-    st.dataframe(gases.round(3), use_container_width=True, hide_index=True)
+    c.metric("Calculated dry-gas H₂ purity", f"{optimal['H2_purity_mol_percent']:.3f} mol%")
 
     st.subheader("Selected database-supported operating condition")
     st.dataframe(operating_condition_table(optimal).round(3), use_container_width=True, hide_index=True)
