@@ -1,7 +1,7 @@
 """Streamlit deployment entry point for biomass-to-hydrogen optimisation.
 
 Run locally with: streamlit run streamlit_app.py
-The compact RF model directory and operation_tuples.csv must remain beside
+The compact XGBoost model directory and operation_tuples.csv must remain beside
 this file as described in STREAMLIT_DEPLOYMENT.md.
 """
 from __future__ import annotations
@@ -29,6 +29,16 @@ def csv_bytes(frame: pd.DataFrame) -> bytes:
     return frame.to_csv(index=False).encode("utf-8-sig")
 
 
+def operating_condition_table(row: pd.Series) -> pd.DataFrame:
+    """Format one database-supported operation tuple for display."""
+    columns = ["Drying", "G_agent_V", "G_temp", "water_V", "CaO_V", "Sorp_temp"]
+    labels = {
+        "Drying": "Drying (-)", "G_agent_V": "G_agent_V (kg/h)", "G_temp": "G_temp (°C)",
+        "water_V": "water_V (kg/h)", "CaO_V": "CaO_V (kg/h)", "Sorp_temp": "Sorp_temp (°C)",
+    }
+    return pd.DataFrame([row[columns].rename(labels)])
+
+
 def show_result(result) -> None:
     if result.status != "feasible":
         st.error(result.message)
@@ -36,6 +46,25 @@ def show_result(result) -> None:
             d = result.diagnostics.iloc[0]
             st.warning(f"Attainable limits: max. H2 purity = {d['maximum_achievable_H2_purity_mol_percent']:.3f} mol%; "
                        f"max. H2 production = {d['maximum_achievable_H2_production_kg_h']:.3f} kg/h.")
+            candidates = result.all_candidates
+            purity_limit = candidates.loc[candidates["H2_purity_mol_percent"].idxmax()]
+            production_limit = candidates.loc[candidates["H2"].idxmax()]
+            st.subheader("Operation conditions at the attainable limits")
+            left, right = st.columns(2)
+            with left:
+                st.markdown(
+                    f"**Maximum H₂ purity: {purity_limit['H2_purity_mol_percent']:.3f} mol%**  \n"
+                    f"Predicted H₂ production: {purity_limit['H2']:.3f} kg/h; "
+                    f"LCOH: {purity_limit['LCOH_USD_per_kg_H2']:.3f} USD/kg H₂"
+                )
+                st.dataframe(operating_condition_table(purity_limit).round(3), use_container_width=True, hide_index=True)
+            with right:
+                st.markdown(
+                    f"**Maximum H₂ production: {production_limit['H2']:.3f} kg/h**  \n"
+                    f"Predicted H₂ purity: {production_limit['H2_purity_mol_percent']:.3f} mol%; "
+                    f"LCOH: {production_limit['LCOH_USD_per_kg_H2']:.3f} USD/kg H₂"
+                )
+                st.dataframe(operating_condition_table(production_limit).round(3), use_container_width=True, hide_index=True)
         return
 
     st.success(result.message)
@@ -52,10 +81,7 @@ def show_result(result) -> None:
     st.dataframe(gases.round(3), use_container_width=True, hide_index=True)
 
     st.subheader("Selected augmented-dataset operation condition")
-    operating = result.optimal[["G_agent_V", "G_temp", "water_V", "CaO_V", "Sorp_temp"]].rename(columns={
-        "G_agent_V": "G_agent_V (kg/h)", "G_temp": "G_temp (°C)", "water_V": "water_V (kg/h)",
-        "CaO_V": "CaO_V (kg/h)", "Sorp_temp": "Sorp_temp (°C)"})
-    st.dataframe(operating.round(3), use_container_width=True, hide_index=True)
+    st.dataframe(operating_condition_table(optimal).round(3), use_container_width=True, hide_index=True)
 
     st.subheader("Download results")
     d1, d2, d3 = st.columns(3)
